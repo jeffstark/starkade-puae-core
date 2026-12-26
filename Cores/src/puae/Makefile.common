@@ -43,6 +43,7 @@ SOURCES_C += \
 	$(EMU)/bsdsocket.c \
 	$(EMU)/calc.c \
 	$(EMU)/caps/caps.c \
+	$(EMU)/caps/ipf_caps.c \
 	$(EMU)/caps/uae_dlopen.c \
 	$(EMU)/cd32_fmv.c \
 	$(EMU)/cd32_fmv_genlock.c \

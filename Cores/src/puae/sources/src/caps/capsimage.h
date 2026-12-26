@@ -1,169 +1,73 @@
+/* SPDX-License-Identifier: BSD-3-Clause
+ *
+ * Minimal declarations for Starkade's built-in IPF reader (ipf_caps.c).
+ *
+ * Written from scratch: it declares only the names PUAE's caps.c uses, so that file compiles unchanged. It replaces
+ * the header that ships in PUAE's caps folder, and the structs here hold only the fields caps.c reads, so this is
+ * NOT binary compatible with the SPS capsimg library and must never be used to call it.
+ */
 #ifndef CAPS_CAPSIMAGE_H
 #define CAPS_CAPSIMAGE_H
 
-#ifdef __AMIGA__
-#include <exec/types.h>
-typedef UBYTE CapsUByte;
-typedef LONG  CapsLong;
-typedef ULONG CapsULong;
-#else
 #include <stdint.h>
+
 typedef uint8_t  CapsUByte;
 typedef int32_t  CapsLong;
 typedef uint32_t CapsULong;
-#endif // __AMIGA__
 
-#define CAPS_FILEEXT "ipf"
-#define CAPS_FILEPFX ".ipf"
-#define CAPS_NAME "capsimage.device"
-
-#define CAPS_UNITS 10
-
-// Flags provided for locking, in order:
-// 0: re-align data as index synced recording
-// 1: decode track to word aligned size
-// 2: generate cell density for variable density tracks
-// 3: generate density for automatically sized cells
-// 4: generate density for unformatted cells
-// 5: generate unformatted data
-// 6: generate unformatted data, that changes each revolution
-// 7: directly use source memory buffer supplied with LockImageMemory
-// 8: flakey data is created on one revolution, updated with each lock
-// 9: ...Info.type holds the expected structure type
+/* CAPSLockTrack flags. Only DENVAR and TYPE change what ipf_caps.c returns; the rest are accepted and ignored. */
 #define DI_LOCK_INDEX    (1L<<0)
 #define DI_LOCK_ALIGN    (1L<<1)
-#define DI_LOCK_DENVAR   (1L<<2)
+#define DI_LOCK_DENVAR   (1L<<2)   /* fill timebuf on variable-density tracks */
 #define DI_LOCK_DENAUTO  (1L<<3)
 #define DI_LOCK_DENNOISE (1L<<4)
 #define DI_LOCK_NOISE    (1L<<5)
 #define DI_LOCK_NOISEREV (1L<<6)
 #define DI_LOCK_MEMREF   (1L<<7)
 #define DI_LOCK_UPDATEFD (1L<<8)
-#define DI_LOCK_TYPE     (1L<<9)
+#define DI_LOCK_TYPE     (1L<<9)   /* the caller's struct is the type named in its .type field */
 
-#define CAPS_MAXPLATFORM 4
-#define CAPS_MTRS 5
+#define CTIT_FLAG_FLAKEY (1UL<<31) /* the track has weak bits: lock it again for fresh random data */
+#define CTIT_MASK_TYPE   0xff
 
-#define CTIT_FLAG_FLAKEY (1L<<31)
-#define CTIT_MASK_TYPE 0xff
-
-#if defined(__GNUC__) && !defined(__mc68000__)
-#pragma pack(1)
-#endif // __GNUC__
-
-// decoded caps date.time
 struct CapsDateTimeExt {
-	CapsULong year;
-	CapsULong month;
-	CapsULong day;
-	CapsULong hour;
-	CapsULong min;
-	CapsULong sec;
-	CapsULong tick;
+	CapsULong year, month, day, hour, min, sec, tick;
 };
 
-// library version information block
 struct CapsVersionInfo {
-	CapsULong type;     // library type
-	CapsULong release;  // release ID
-	CapsULong revision; // revision ID
-	CapsULong flag;     // supported flags
+	CapsULong type, release, revision, flag;
 };
 
-// disk image information block
 struct CapsImageInfo {
-	CapsULong type;        // image type
-	CapsULong release;     // release ID
-	CapsULong revision;    // release revision ID
-	CapsULong mincylinder; // lowest cylinder number
-	CapsULong maxcylinder; // highest cylinder number
-	CapsULong minhead;     // lowest head number
-	CapsULong maxhead;     // highest head number
-	struct CapsDateTimeExt crdt; // image creation date.time
-	CapsULong platform[CAPS_MAXPLATFORM]; // intended platform(s)
+	CapsULong type;                                         /* ciitFDD */
+	CapsULong release, revision;
+	CapsULong mincylinder, maxcylinder, minhead, maxhead;
+	struct CapsDateTimeExt crdt;
+	CapsULong platform[4];
 };
 
-// disk track information block
-struct CapsTrackInfo {
-	CapsULong type;       // track type
-	CapsULong cylinder;   // cylinder#
-	CapsULong head;       // head#
-	CapsULong sectorcnt;  // available sectors
-	CapsULong sectorsize; // sector size
-	CapsULong trackcnt;   // track variant count
-	CapsUByte *trackbuf;  // track buffer memory
-	CapsULong tracklen;   // track buffer memory length
-	CapsUByte *trackdata[CAPS_MTRS]; // track data pointer if available
-	CapsULong tracksize[CAPS_MTRS]; // track data size
-	CapsULong timelen;    // timing buffer length
-	CapsULong *timebuf;   // timing buffer
-};
+struct CapsTrackInfo;                                       /* only the T1 layout below is supported */
 
-// disk track information block
 struct CapsTrackInfoT1 {
-	CapsULong type;       // track type
-	CapsULong cylinder;   // cylinder#
-	CapsULong head;       // head#
-	CapsULong sectorcnt;  // available sectors
-	CapsULong sectorsize; // sector size
-	CapsUByte *trackbuf;  // track buffer memory
-	CapsULong tracklen;   // track buffer memory length
-	CapsULong timelen;    // timing buffer length
-	CapsULong *timebuf;   // timing buffer
-	CapsULong overlap;    // overlap position
+	CapsULong type;        /* in: 1. out: ctit* | CTIT_FLAG_FLAKEY */
+	CapsULong cylinder, head;
+	CapsULong sectorcnt, sectorsize;
+	CapsUByte *trackbuf;   /* MFM cells, first cell in bit 7; valid until the next lock on this image */
+	CapsULong tracklen;    /* bytes */
+	CapsULong timelen;     /* entries in timebuf: one per track byte, or 0 for a constant-density track */
+	CapsULong *timebuf;    /* cell length per byte, 1000 = nominal 2 us */
+	CapsLong overlap;      /* byte position of the write splice */
 };
 
-#if defined(__GNUC__) && !defined(__mc68000__)
-#pragma pack()
-#endif // __GNUC__
-
-// image type
-enum {
-	ciitNA=0, // invalid image type
-	ciitFDD   // floppy disk
-};
-
-// platform IDs, not about configuration, but intended use
-enum {
-	ciipNA=0,    // invalid platform (dummy entry)
-	ciipAmiga,   // Amiga
-	ciipAtariST, // Atari ST
-	ciipPC       // PC
-};
-
-// track type
-enum {
-	ctitNA=0,  // invalid type
-	ctitNoise, // cells are unformatted (random size)
-	ctitAuto,  // automatic cell size, according to track size
-	ctitVar    // variable density
-};
-
-// image error status
-enum {
-	imgeOk,
-	imgeUnsupported,
-	imgeGeneric,
-	imgeOutOfRange,
-	imgeReadOnly,
-	imgeOpen,
-	imgeType,
-	imgeShort,
-	imgeTrackHeader,
-	imgeTrackStream,
-	imgeTrackData,
-	imgeDensityHeader,
-	imgeDensityStream,
-	imgeDensityData,
-	imgeIncompatible,
-	imgeUnsupportedType
-};
-
-#ifndef CLIB_CAPSIMAGE_PROTOS_H
+enum { ciitNA = 0, ciitFDD };
+enum { ctitNA = 0, ctitNoise, ctitAuto, ctitVar };
+enum { imgeOk = 0, imgeUnsupported, imgeGeneric, imgeOutOfRange, imgeReadOnly, imgeOpen, imgeType, imgeShort,
+       imgeTrackHeader, imgeTrackStream, imgeTrackData, imgeDensityHeader, imgeDensityStream, imgeDensityData,
+       imgeIncompatible, imgeUnsupportedType };
 
 #ifdef __cplusplus
 extern "C" {
-#endif // __cplusplus
+#endif
 
 CapsLong CAPSInit(void);
 CapsLong CAPSExit(void);
@@ -175,15 +79,11 @@ CapsLong CAPSUnlockImage(CapsLong id);
 CapsLong CAPSLoadImage(CapsLong id, CapsULong flag);
 CapsLong CAPSGetImageInfo(struct CapsImageInfo *pi, CapsLong id);
 CapsLong CAPSLockTrack(struct CapsTrackInfo *pi, CapsLong id, CapsULong cylinder, CapsULong head, CapsULong flag);
-CapsLong CAPSUnlockTrack(CapsLong id, CapsULong cylinder, CapsULong head);
 CapsLong CAPSUnlockAllTracks(CapsLong id);
-char *CAPSGetPlatformName(CapsULong pid);
 CapsLong CAPSGetVersionInfo(struct CapsVersionInfo *pi, CapsULong flag);
 
 #ifdef __cplusplus
 }
-#endif // __cplusplus
+#endif
 
-#endif // CLIB_CAPSIMAGE_PROTOS_H
-
-#endif // CAPS_CAPSIMAGE_H
+#endif

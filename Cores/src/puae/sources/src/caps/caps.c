@@ -485,6 +485,7 @@ int caps_init (void)
 		return 0;
     }
 #endif //HAVE_CAPS_CAPSIMAGE_H
+    if (init) return 1;
     init = 1;
     cvi.type = LIB_TYPE;
 	CAPSGetVersionInfo (&cvi, 0);
